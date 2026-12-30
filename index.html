@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CH テストバトルシミュレータ</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12161c;color:#dde3ea;font:13px/1.5 system-ui,sans-serif}
+header{padding:6px 12px;background:#1c232d;display:flex;gap:12px;flex-wrap:wrap;align-items:baseline}
+header h1{font-size:15px;margin:0}header small{color:#f0c36d}
+main{display:grid;grid-template-columns:460px minmax(520px,1fr) 340px;gap:8px;padding:8px;align-items:start}
+@media(max-width:1340px){main{grid-template-columns:1fr}}
+section{background:#1a2029;border:1px solid #2c3644;border-radius:6px;padding:8px;min-width:0;overflow-x:auto}
+h2{font-size:13px;margin:10px 0 4px;color:#8fc7ff}h2:first-child{margin-top:0}
+button,select,input,textarea{font:inherit;background:#252e3a;color:#dde3ea;border:1px solid #3a4758;border-radius:4px;padding:2px 6px}
+button{cursor:pointer}button.on{background:#2f6db5;border-color:#69a7ee}
+input[type=range]{padding:0;width:100%}
+canvas{width:100%;max-width:440px;background:#0b0e12;display:block;border:1px solid #2c3644}
+.row{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin:4px 0}
+.bar{display:grid;grid-template-columns:38px 1fr 60px;gap:6px;align-items:center}
+.bar i{display:block;height:7px;background:#2c3644}.bar b{display:block;height:100%}
+#grid{display:grid;gap:2px;user-select:none;margin:6px 0}
+.cell{width:32px;height:32px;background:#232b36;border:1px solid #333f4f;position:relative;font-size:10px;text-align:center;line-height:30px;cursor:pointer;white-space:nowrap;overflow:hidden}
+.cell.wall{background:#454f5e;cursor:default}
+.cell.act{background:#1f4f3b}.cell.br{background:#4a3560}
+.cell.run{outline:2px solid #ffd84d;z-index:2}
+.cell.sel{border:2px solid #fff;line-height:28px}
+.cell u{position:absolute;font-size:9px;line-height:9px;text-decoration:none}
+.g{color:#59e08a}.r{color:#ff6b6b}
+.pal{display:flex;flex-wrap:wrap;gap:2px}.pal button{font-size:11px;padding:1px 4px}
+textarea{width:100%;height:420px;font:12px/1.4 ui-monospace,monospace}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #2c3644;padding:1px 4px;text-align:right}td:first-child,th:first-child{text-align:left}
+.log{max-height:130px;overflow:auto;font:11px ui-monospace,monospace;background:#0f1318;padding:4px;white-space:pre-wrap}
+.warn{color:#ffb454}
+label.f{display:grid;grid-template-columns:90px 1fr;gap:6px;margin:3px 0;align-items:center}
+</style>
+</head>
+<body>
+<header><h1>CH テストバトルシミュレータ (Phase 1)</h1>
+<small>非公式。チップID・パラメータ形式・性能数値は仮の値で、実機の挙動とは一致しません。</small></header>
+<main>
+<section id="left">
+ <div class="row">相手 <select id="opp"></select> 時間 <select id="dur"><option>60</option><option>90</option><option>120</option></select>秒
+  seed <input id="seed" type="number" value="1" style="width:64px"></div>
+ <div class="row"><button id="oppLoad">相手機体JSONを読込</button><input id="oppFile" type="file" accept=".json" hidden></div>
+ <canvas id="cv" width="440" height="440"></canvas>
+ <div class="row"><button id="play">▶ 再生</button><button id="back">◀1f</button><button id="step">1f▶</button>
+  <span id="speeds"></span><label><input type="checkbox" id="allRadar">全レーダー表示</label></div>
+ <input id="time" type="range" min="0" value="0">
+ <div id="clock"></div><div id="bars"></div>
+</section>
+<section>
+ <div class="row"><button data-tab="ed" class="on">グリッド</button><button data-tab="js">JSON</button><button data-tab="mc">メモリーカード</button>
+  <button id="dl">自機を書き出し(JSON)</button><button id="ul">自機を読込(JSON)</button><input id="ulFile" type="file" accept=".json" hidden></div>
+ <div data-pane="ed">
+  <div class="pal" id="pal"></div>
+  <div class="row"><label><input type="checkbox" id="heat">実行ヒートマップ(現在フレームまで)</label><button id="clear">盤面を全消去</button></div>
+  <div id="grid"></div>
+  <div>左クリック/ドラッグ: 選択中のチップを配置(「選択」時はセル選択) / 右クリック: 削除 / Ctrl+C・Ctrl+V: 1マスのコピー・貼り付け / 緑=通常・NO、赤=YES。壁か空きマスに進むとスタート(1,1)へ戻ります。</div>
+ </div>
+ <div data-pane="js" hidden>
+  <div class="row"><button id="apply">JSON適用</button><span id="jsMsg" class="warn"></span></div>
+  <textarea id="json" spellcheck="false"></textarea>
+ </div>
+ <div data-pane="mc" hidden>
+  <p>.mcr / .mcd / .gme / .bin、または切り出したOKEカード(1,152バイト)を読み込みます。<b class="warn">実セーブデータでは未検証です。</b>復元するのは機体名と盤面だけで、パーツは現在の設定を維持します。書き出しには対応していません。</p>
+  <input id="mcFile" type="file" accept=".mcr,.mcd,.gme,.bin,.mc">
+  <div id="mcCards" class="row"></div><div id="mcLog" class="log"></div>
+ </div>
+</section>
+<section>
+ <h2>ハードウェア</h2><div id="hw"></div>
+ <h2>選択チップ</h2><div id="insp">グリッドの「選択」でセルをクリックしてください。</div>
+ <h2>検証レポート(戦闘全体)</h2><div id="report"></div><div class="log" id="log"></div>
+ <h2>一括テスト</h2>
+ <div class="row"><select id="nBatch"><option>10</option><option selected>30</option><option>100</option></select>戦 <button id="batch">実行</button></div>
+ <div id="batchOut"></div>
+</section>
+</main>
+<script>
+"use strict";
+const FPS=30, FIELD=200, RAD=Math.PI/180, DIRS=[[0,-1],[1,0],[0,1],[-1,0]], ARROW=['↑','→','↓','←'];
+/* ===== チップ定義 (ID割り当ては仮。ここを差し替える) ===== */
+const CHIPS={};
+[[2,'FORWARD','前進','前進'],[3,'BACK','後退','後退'],[4,'STRAFE_L','左移','左平行移動'],[5,'STRAFE_R','右移','右平行移動'],[6,'TURN_L','左旋','左旋回'],[7,'TURN_R','右旋','右旋回'],
+[8,'JUMP_F','前跳','前方ジャンプ'],[9,'JUMP_B','後跳','後方ジャンプ'],[10,'JUMP_L','左跳','左ジャンプ'],[11,'JUMP_R','右跳','右ジャンプ'],[12,'ASCEND','上昇','高度上昇'],[13,'DESCEND','下降','高度下降'],[14,'CROUCH','伏せ','伏せ'],
+[15,'FIRE_MAIN','主撃','主武装攻撃','fire'],[16,'FIRE_SUB','副撃','副武装攻撃','fire'],[17,'MELEE','格闘','格闘攻撃'],[18,'OPTION','OP','オプション使用'],[19,'SHIELD','盾','シールド展開'],
+[20,'NOP','NOP','何もしない'],[21,'WAIT','待機','アクション可能まで待機'],[22,'CNT_SET','C=','カウンタ代入','cnt'],[23,'CNT_ADD','C+','カウンタ加算','cnt'],[24,'CNT_SUB','C-','カウンタ減算','cnt'],[25,'SEND','送信','通信送信(Phase 2・無効)'],
+[26,'IF_EN','EN?','残り燃料%','stat'],[27,'IF_HEAT','熱?','機体温度%','stat'],[28,'IF_HP','HP?','耐久%','stat'],[29,'IF_AMMO_MAIN','主弾?','主武装残弾数','stat'],[30,'IF_AMMO_SUB','副弾?','副武装残弾数','stat'],[31,'IF_ALT','高度?','現在高度m','stat'],
+[32,'IF_CNT','C比?','カウンタ値比較','cmp'],[33,'IF_RANDOM','乱?','乱数(分子/分母)','rnd'],[34,'IF_RECV','受信?','通信受信(Phase 2・常にNO)'],[35,'IF_RESERVED','予備?','未確定(常にNO)'],
+[36,'RADAR_ENEMY','敵R','敵機レーダー','radar'],[37,'RADAR_ALLY','味R','味方機レーダー(Phase 2・常にNO)','radar'],[38,'RADAR_PROJECTILE','弾R','飛来物レーダー','radar'],[39,'RADAR_OBSTACLE','障R','障害物レーダー','radar'],[40,'RADAR_EXPLOSIVE','爆R','爆発物レーダー','radar'],[41,'RADAR_RESERVED','予R','未確定レーダー(常にNO)','radar']]
+.forEach(([id,key,short,name,fmt])=>CHIPS[id]={id,key,short,name,fmt:fmt||'none',branch:id>=26});
+
+/* パラメータ18bitの割り当て (レーダー以外は仮) */
+const FIELDS={radar:[['directionStep',12,6,'方向 ×5.625°'],['widthStep',6,6,'片側幅 ×2.8125°'],['distanceStep',0,6,'距離 ×5m']],
+ fire:[['angleStep',0,6,'射角 ×5.625°'],['burst',6,4,'連射数']],cnt:[['value',0,8,'値'],['counter',8,2,'カウンタ番号']],
+ stat:[['value',0,9,'しきい値'],['op',9,1,'条件',['以上','以下']]],cmp:[['value',0,8,'値'],['counter',8,2,'カウンタ番号'],['op',10,2,'条件',['==','!=','>=','<=']]],
+ rnd:[['numerator',0,6,'分子'],['denominator',6,6,'分母']],none:[]};
+const dec=v=>({id:v>>>26,red:(v>>>24)&3,green:(v>>>22)&3,fmt:(v>>>18)&15,param:v&0x3FFFF});
+const enc=(id,green,red,fmt,param)=>((id&63)*0x4000000+(red&3)*0x1000000+(green&3)*0x400000+(fmt&15)*0x40000+(param&0x3FFFF))>>>0;
+const params=v=>{const o={},p=v&0x3FFFF,c=CHIPS[v>>>26];for(const [k,s,w] of FIELDS[c?c.fmt:'none'])o[k]=(p>>>s)&((1<<w)-1);return o};
+const pack=(id,o)=>FIELDS[CHIPS[id].fmt].reduce((p,[k,s,w])=>p|(((o[k]||0)&((1<<w)-1))<<s),0);
+const DEF={radar:{widthStep:8,distanceStep:30},fire:{burst:1},stat:{value:50},cnt:{value:1},cmp:{value:1},rnd:{numerator:1,denominator:2},none:{}};
+
+/* ===== パーツ (数値はすべて仮) ===== */
+const CHASSIS={bipedal:{name:'二脚型',w:300,hp:1000,spd:16,turn:150,jump:1,strafe:1},multi:{name:'多脚型',w:380,hp:1150,spd:13,turn:120,jump:1.15,strafe:1},
+ vehicle:{name:'車両型',w:450,hp:1400,spd:18,turn:90,jump:0,strafe:0},flying:{name:'飛行型',w:200,hp:950,spd:24,turn:160,jump:0,strafe:1,fly:1},hover:{name:'ホバー型(仮想敵用)',w:280,hp:900,spd:21,turn:120,jump:0,strafe:1}};
+const ENGINES={'ENG-01':{name:'小型',w:80,cap:900,up:3},'ENG-02':{name:'中型',w:140,cap:1300,up:4.5},'ENG-03':{name:'大型',w:230,cap:1800,up:6.5}};
+const CPUS={'CPU-01':{cs:120,grid:10,w:10},'CPU-02':{cs:180,grid:12,w:15},'CPU-03':{cs:240,grid:14,w:20},'CPU-04':{cs:360,grid:16,w:30}};
+const TANKS={'TNK-01':{name:'小',w:60,en:700},'TNK-02':{name:'中',w:120,en:1200},'TNK-03':{name:'大',w:200,en:1900}};
+// dmg, speed(m/s), cool(frame), heat, en, w:本体, aw:弾単価, n:同時発射, spread(deg)
+const MAIN={WPN_RIFLE:{name:'ライフル(実弾)',w:90,aw:1.5,dmg:45,speed:220,cool:12,heat:3,en:0},WPN_SHOTGUN:{name:'ショットガン',w:100,aw:2,dmg:18,speed:180,cool:24,heat:6,en:0,n:6,spread:14,life:.6},
+ WPN_CANNON:{name:'大口径主砲',w:220,aw:5,dmg:150,speed:150,cool:60,heat:14,en:0},WPN_BAZOOKA:{name:'バズーカ',w:160,aw:4,dmg:110,speed:100,cool:48,heat:10,en:0,splash:8},
+ WPN_BEAM:{name:'軽量ビーム(光学)',w:80,aw:0,dmg:55,speed:900,cool:20,heat:10,en:12,falloff:1},none:null};
+const SUB={WPN_MISSILE_S:{name:'小型ミサイル',w:80,aw:4,dmg:70,speed:60,cool:45,heat:6,en:0,homing:90,splash:5},WPN_MISSILE_M:{name:'中型ミサイル',w:120,aw:7,dmg:110,speed:55,cool:75,heat:9,en:0,homing:70,splash:7},
+ WPN_MISSILE_L:{name:'大型ミサイル',w:170,aw:12,dmg:190,speed:45,cool:105,heat:13,en:0,homing:50,splash:10},WPN_ROCKET:{name:'ロケット',w:110,aw:5,dmg:90,speed:90,cool:36,heat:8,en:0,splash:9},
+ WPN_MINE:{name:'地雷(対地)',w:70,aw:6,dmg:160,cool:60,heat:1,en:0,mine:1,splash:7},WPN_EMP:{name:'EMP弾',w:100,aw:6,dmg:10,speed:80,cool:120,heat:5,en:40,emp:45},none:null};
+const MELEE={WPN_BLADE:{name:'ブレード',w:60,dmg:180,range:9,cool:30,heat:8},none:null};
+const OPTION={OPT_CHAFF:{name:'チャフ・フレア',w:30,aw:2},none:null};
+
+/* ===== 機体 ===== */
+function makeUnit(name,hw){
+  const u={name,hw:{chassisType:'bipedal',engineId:'ENG-02',cpuId:'CPU-02',armorLevel:50,fuelTankId:'TNK-02',main:'WPN_RIFLE',mainAmmo:60,sub:'WPN_MISSILE_S',subAmmo:12,melee:'WPN_BLADE',option:'OPT_CHAFF',optionAmmo:6,...hw},cells:new Array(256).fill(0),source:'manual'};
+  u.width=u.height=CPUS[u.hw.cpuId].grid;return u;
+}
+function weight(u){const h=u.hw,m=MAIN[h.main],s=SUB[h.sub],me=MELEE[h.melee],o=OPTION[h.option];
+  const t=CHASSIS[h.chassisType].w+ENGINES[h.engineId].w+h.armorLevel*5+TANKS[h.fuelTankId].w+CPUS[h.cpuId].w+(m?m.w+m.aw*h.mainAmmo:0)+(s?s.w+s.aw*h.subAmmo:0)+(me?me.w:0)+(o?o.w+o.aw*h.optionAmmo:0);
+  return {total:Math.round(t),cap:ENGINES[h.engineId].cap,ratio:t/ENGINES[h.engineId].cap};}
+
+/* 仮想敵と初期自機のプログラム */
+function put(u,x,y,id,green,red=1,p){u.cells[y*16+x]=enc(id,green,red,0,pack(id,{...DEF[CHIPS[id].fmt],...p}))}
+function program(u,o){
+  const R=(dir,width,dist)=>({directionStep:dir,widthStep:width,distanceStep:dist});
+  put(u,1,1,38,1,2,R(0,63,8));            // 飛来物 40m以内
+  put(u,2,1,36,1,2,R(0,6,40));            // 正面の敵
+  put(u,3,1,36,1,2,R(16,32,63));          // 右側の敵
+  put(u,4,1,6,0);
+  put(u,1,2,o.dodge,3);
+  put(u,3,2,7,1);
+  put(u,2,2,15,2);put(u,2,3,16,2);
+  put(u,2,4,36,2,1,R(0,32,o.near));
+  put(u,3,4,o.close,1);
+  put(u,2,5,o.far,3);
+}
+const PRESETS={
+ biped:()=>{const u=makeUnit('高機動二脚型',{main:'WPN_SHOTGUN',mainAmmo:40,armorLevel:35});program(u,{dodge:10,near:2,close:17,far:2});return u},
+ tank:()=>{const u=makeUnit('重装甲車両型',{chassisType:'vehicle',engineId:'ENG-03',armorLevel:90,main:'WPN_CANNON',mainAmmo:30,sub:'WPN_MISSILE_L',subAmmo:8,melee:'none'});program(u,{dodge:18,near:4,close:20,far:2});return u},
+ multi:()=>{const u=makeUnit('引き撃ち多脚型',{chassisType:'multi',engineId:'ENG-03',main:'WPN_BAZOOKA',mainAmmo:30,sub:'WPN_MISSILE_M',subAmmo:10,melee:'none'});program(u,{dodge:9,near:12,close:3,far:2});
+   put(u,3,4,3,1);put(u,4,4,16,1);return u},
+ flyer:()=>{const u=makeUnit('立体空戦飛行型',{chassisType:'flying',engineId:'ENG-02',armorLevel:10,fuelTankId:'TNK-03',main:'WPN_BEAM',mainAmmo:0,subAmmo:8,melee:'none',option:'none'});program(u,{dodge:5,near:8,close:3,far:2});
+   put(u,4,1,31,1,2,{value:18,op:1});put(u,4,2,12,0);put(u,5,1,6,0);return u}
+};
+function defaultPlayer(){const u=makeUnit('試作二脚1号',{});program(u,{dodge:11,near:2,close:17,far:2});return u}
+
+/* ===== 戦闘エンジン ===== */
+const OBST=[{x:-45,z:10,w:16,d:30,h:12},{x:45,z:-10,w:16,d:30,h:12},{x:0,z:0,w:24,d:10,h:5}];
+const norm=a=>((a+180)%360+360)%360-180;
+const rng=s=>()=>{s=(s+0x6D2B79F5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296};
+const inBox=(x,y,z,o)=>Math.abs(x-o.x)<o.w/2&&Math.abs(z-o.z)<o.d/2&&y<o.h;
+const blocked=(x,y,z)=>OBST.some(o=>inBox(x,y,z,o));
+
+function simulate(units,seed,seconds,record){
+  const rand=rng(seed*7919+13), frames=seconds*FPS, shots=[], snaps=[], log=[];
+  const S=units.map((u,i)=>{const c=CHASSIS[u.hw.chassisType],en=TANKS[u.hw.fuelTankId].en;return{u,c,i,w:weight(u),
+    x:(rand()-.5)*60,z:i?70:-70,y:c.fly?12:0,h:i?180:0,hp:c.hp,en,enMax:en,heat:0,ammo:[u.hw.mainAmmo,u.hw.subAmmo,u.hw.optionAmmo],cd:[0,0,0],jump:null,stun:0,chaff:0,shield:0,crouch:0,
+    pc:[1,1],cnt:[0,0,0,0],burst:[null,null],move:null,turn:0,threat:false,pending:null,
+    st:{fired:0,hit:0,dmg:0,maxHeat:0,oh:0,ohFrames:0,enOut:null,use:{維持:0,移動:0,飛行:0,武装:0,オプション:0},lag:[],idle:0,loop:0}}});
+  const note=(f,s)=>{if(record&&log.length<200)log.push(`${(f/FPS).toFixed(2)}s ${s}`)};
+  const spend=(s,k,v)=>{const a=Math.min(s.en,v);s.en-=a;s.st.use[k]+=a};
+  const rel=(s,x,z)=>({d:Math.hypot(x-s.x,z-s.z),a:norm(Math.atan2(x-s.x,z-s.z)/RAD-s.h)});
+
+  function radar(s,id,p){
+    const dir=((p>>>12)&63)*5.625,wid=((p>>>6)&63)*2.8125,dist=(p&63)*5;
+    const see=(x,z)=>{const r=rel(s,x,z);return r.d<=dist&&Math.abs(norm(r.a-dir))<=wid+1e-6};
+    if(id===36)return S.some(o=>o!==s&&o.hp>0&&see(o.x,o.z));
+    if(id===38)return shots.some(b=>b.owner!==s.i&&!b.mine&&see(b.x,b.z));
+    if(id===40)return shots.some(b=>b.owner!==s.i&&(b.mine||b.splash)&&see(b.x,b.z));
+    if(id===39){const cl=(v,a,b)=>Math.max(a,Math.min(b,v));
+      return OBST.some(o=>see(cl(s.x,o.x-o.w/2,o.x+o.w/2),cl(s.z,o.z-o.d/2,o.z+o.d/2)))||[[-100,s.z],[100,s.z],[s.x,-100],[s.x,100]].some(q=>see(q[0],q[1]));}
+    return false;
+  }
+  function think(s,f){
+    const u=s.u,N=Math.floor(CPUS[u.hw.cpuId].cs/FPS),cmd={},trace=[],radars=[];let acted=false,used=0,waited=false;
+    let [x,y]=s.pc;
+    for(let n=0;n<N;n++){
+      if(x<1||y<1||x>u.width-2||y>u.height-2){x=1;y=1}
+      let v=u.cells[y*16+x];
+      if((v>>>26)<2||!CHIPS[v>>>26]){ if(x===1&&y===1)break; x=1;y=1;continue }
+      const {id,red,green,param}=dec(v),c=CHIPS[id],q=params(v);let yes=false;used++;trace.push(y*16+x);
+      if(c.fmt==='radar'){yes=radar(s,id,param);radars.push([y*16+x,id,param,yes]);
+        if(id===38){if(yes&&!s.threat&&s.pending===null)s.pending=f;s.threat=yes}}
+      else if(c.fmt==='stat'){const val=[s.en/s.enMax*100,s.heat,s.hp/s.c.hp*100,s.ammo[0],s.ammo[1],s.y][id-26];yes=q.op?val<=q.value:val>=q.value}
+      else if(id===32){const a=s.cnt[q.counter],b=q.value;yes=[a===b,a!==b,a>=b,a<=b][q.op]}
+      else if(id===33)yes=rand()*q.denominator<q.numerator;
+      else if(id===22)s.cnt[q.counter]=q.value;
+      else if(id===23)s.cnt[q.counter]=Math.min(255,s.cnt[q.counter]+q.value);
+      else if(id===24)s.cnt[q.counter]=Math.max(0,s.cnt[q.counter]-q.value);
+      else if(id===21){if(s.jump||s.cd[0]>0||s.cd[1]>0){waited=true;break}}
+      else if(id<=19){acted=true;
+        if(id<=5)cmd.move=id; else if(id<=7)cmd.turn=id===6?-1:1; else if(id<=11)cmd.jump=id;
+        else if(id<=13)cmd.alt=id===12?1:-1; else if(id===14)cmd.crouch=1; else if(id===15)cmd.main=q; else if(id===16)cmd.sub=q;
+        else if(id===17)cmd.melee=1; else if(id===18)cmd.opt=1; else cmd.shield=1;
+        if(s.pending!==null&&((id>=4&&id<=5)||(id>=8&&id<=11))){s.st.lag.push(f-s.pending);s.pending=null}}
+      const d=DIRS[c.branch&&yes?red:green];x+=d[0];y+=d[1];
+    }
+    s.pc=[x,y];
+    if(!acted&&!waited&&used>=N){s.st.loop++;if(s.st.loop===1||s.st.loop%150===0)note(f,`${s.u.name}: 行動なしで${N}チップ消費(累計${s.st.loop}f)`)}
+    if(!acted)s.st.idle++;
+    return {cmd,acted,trace,radars};
+  }
+  function fire(s,slot,w,offset,f){
+    if(!w||s.cd[slot]>0)return false;
+    if(w.aw&&s.ammo[slot]<=0)return false;
+    if(s.en<w.en)return false;
+    if(w.aw)s.ammo[slot]--;
+    s.cd[slot]=w.cool;s.heat+=w.heat;spend(s,'武装',w.en);
+    if(w.mine){shots.push({owner:s.i,mine:1,x:s.x,y:0,z:s.z,vx:0,vy:0,vz:0,w,age:0,splash:w.splash});s.st.fired++;return true}
+    const foe=S[1-s.i];
+    for(let k=0;k<(w.n||1);k++){
+      const a=(s.h+offset+(w.n?(k-(w.n-1)/2)*w.spread/w.n:0)+(rand()-.5)*2)*RAD,d=Math.hypot(foe.x-s.x,foe.z-s.z),t=d/w.speed;
+      const vy=Math.max(-.6*w.speed,Math.min(.6*w.speed,(foe.y-s.y)/Math.max(t,.05)));
+      shots.push({owner:s.i,x:s.x,y:s.y+2,z:s.z,vx:Math.sin(a)*w.speed,vy,vz:Math.cos(a)*w.speed,w,age:0,dist:0,splash:w.splash,homing:w.homing});s.st.fired++;
+    }
+    return true;
+  }
+  function hurt(s,dmg,by){const v=dmg*(1-s.u.hw.armorLevel/250)*(s.shield>0?.5:1);s.hp=Math.max(0,s.hp-v);if(by!==undefined){S[by].st.dmg+=v}}
+
+  let f=0,winner=null;
+  for(f=0;f<frames;f++){
+    const view=[];
+    for(const s of S){
+      s.cd=s.cd.map(v=>Math.max(0,v-1));if(s.shield>0)s.shield--;if(s.chaff>0)s.chaff--;s.crouch=0;
+      const eng=ENGINES[s.u.hw.engineId],over=Math.max(0,s.w.ratio-1),perf=Math.max(.4,1-over*1.5),fuel=1+over;
+      spend(s,'維持',eng.up/FPS);
+      if(s.c.fly&&s.en>0)spend(s,'飛行',7*fuel/FPS);
+      s.heat=Math.max(0,s.heat-(14*(1-s.u.hw.armorLevel/200))/FPS);
+      let tr={trace:[],radars:[]};
+      if(s.en<=0){if(s.st.enOut===null){s.st.enOut=f;note(f,`${s.u.name}: ガス欠`)}s.move=null;s.turn=0;s.burst=[null,null];if(s.c.fly)s.y=Math.max(0,s.y-10/FPS)}
+      else if(s.stun>0){s.stun--}
+      else{
+        tr=think(s,f);const c=tr.cmd;
+        if(tr.acted){s.move=c.move||null;s.turn=c.turn||0}
+        if(c.shield&&s.en>0){s.shield=6;spend(s,'オプション',8/FPS)}
+        if(c.crouch&&!s.c.fly&&!s.jump)s.crouch=1;
+        if(c.opt&&s.u.hw.option!=='none'&&s.ammo[2]>0&&s.cd[2]===0){s.ammo[2]--;s.cd[2]=45;s.chaff=60;spend(s,'オプション',10)}
+        let jumping=false;
+        if(c.jump&&s.c.jump&&!s.jump){const off={8:0,9:180,10:-90,11:90}[c.jump];s.jump={t:0,a:(s.h+off)*RAD,v:s.c.spd*1.8*perf};spend(s,'移動',25*fuel);s.heat+=5;jumping=true}
+        if(!jumping&&c.melee&&s.u.hw.melee!=='none'&&s.cd[0]===0){const w=MELEE[s.u.hw.melee],foe=S[1-s.i],r=rel(s,foe.x,foe.z);
+          s.cd[0]=w.cool;s.heat+=w.heat;spend(s,'武装',6);s.st.fired++;
+          if(r.d<=w.range&&Math.abs(r.a)<=60&&Math.abs(foe.y-s.y)<4){hurt(foe,w.dmg,s.i);s.st.hit++;note(f,`${s.u.name}: 格闘命中`)}}
+        else if(!jumping&&!c.melee){
+          if(c.main)s.burst[0]={left:Math.max(1,c.main.burst),a:norm(c.main.angleStep*5.625)};
+          if(c.sub)s.burst[1]={left:Math.max(1,c.sub.burst),a:norm(c.sub.angleStep*5.625)};
+        }
+        [MAIN[s.u.hw.main],SUB[s.u.hw.sub]].forEach((w,k)=>{const b=s.burst[k];if(!b)return;
+          if(fire(s,k,w,b.a,f)){if(--b.left<=0)s.burst[k]=null}else if(!w||s.cd[k]===0)s.burst[k]=null});
+        if(s.turn)s.h=norm(s.h+s.turn*s.c.turn*perf/FPS);
+        if(c.alt&&s.c.fly){s.y=Math.max(0,Math.min(40,s.y+c.alt*10*perf/FPS));spend(s,'飛行',4*fuel/FPS)}
+      }
+      let nx=s.x,nz=s.z;
+      if(s.jump){const j=s.jump;j.t++;const T=Math.round(24*s.c.jump);nx+=Math.sin(j.a)*j.v/FPS;nz+=Math.cos(j.a)*j.v/FPS;s.y=Math.sin(Math.PI*j.t/T)*9*s.c.jump*perf;if(j.t>=T){s.jump=null;s.y=0}}
+      else if(s.move&&s.en>0&&s.stun===0&&!s.crouch){const off={2:0,3:180,4:-90,5:90}[s.move];
+        if(s.move<=3||s.c.strafe){const a=(s.h+off)*RAD,v=s.c.spd*perf*(s.move===3?.7:1);nx+=Math.sin(a)*v/FPS;nz+=Math.cos(a)*v/FPS;spend(s,'移動',5*fuel/FPS)}}
+      nx=Math.max(-98,Math.min(98,nx));nz=Math.max(-98,Math.min(98,nz));
+      if(!blocked(nx,s.y,nz)){s.x=nx;s.z=nz}
+      s.st.maxHeat=Math.max(s.st.maxHeat,Math.min(100,s.heat));
+      if(s.heat>=100){s.heat=75;s.stun=60;s.st.oh++;s.st.ohFrames+=60;s.burst=[null,null];s.move=null;s.turn=0;hurt(s,40);note(f,`${s.u.name}: オーバーヒート`)}
+      view.push(tr);
+    }
+    for(let i=shots.length-1;i>=0;i--){
+      const b=shots[i],foe=S[1-b.owner],w=b.w;b.age++;let hit=false,dead=false;
+      if(b.mine){if(b.age>30&&foe.y<1&&Math.hypot(foe.x-b.x,foe.z-b.z)<5)hit=true;else dead=b.age>FPS*40}
+      else{
+        if(b.homing&&foe.chaff===0){const sp=w.speed,cur=Math.atan2(b.vx,b.vz)/RAD,want=Math.atan2(foe.x-b.x,foe.z-b.z)/RAD,m=b.homing/FPS,a=(cur+Math.max(-m,Math.min(m,norm(want-cur))))*RAD;
+          b.vx=Math.sin(a)*sp;b.vz=Math.cos(a)*sp;b.vy=Math.max(-20,Math.min(20,(foe.y+1-b.y)*2))}
+        const step=Math.hypot(b.vx,b.vy,b.vz)/FPS,n=Math.ceil(step/1.5);
+        for(let k=0;k<n&&!hit&&!dead;k++){b.x+=b.vx/FPS/n;b.y+=b.vy/FPS/n;b.z+=b.vz/FPS/n;
+          const top=foe.y+(foe.crouch?1.5:4);
+          if(Math.hypot(foe.x-b.x,foe.z-b.z)<3&&b.y>=foe.y-.5&&b.y<=top)hit=true;
+          else if(blocked(b.x,b.y,b.z)||Math.abs(b.x)>100||Math.abs(b.z)>100||b.y<0)dead=true;}
+        b.dist+=step;
+        if(b.age>FPS*(w.life||(b.homing?6:2.5)))dead=true;
+      }
+      if(hit){let d=w.dmg*(w.falloff?Math.max(.4,1-b.dist/250):1);hurt(foe,d,b.owner);S[b.owner].st.hit++;if(w.emp){foe.stun=Math.max(foe.stun,w.emp);foe.burst=[null,null]}
+        note(f,`${S[b.owner].u.name}: ${w.name} 命中`)}
+      else if(dead&&b.splash&&!b.mine&&Math.hypot(foe.x-b.x,foe.y-b.y,foe.z-b.z)<b.splash){hurt(foe,w.dmg*.4,b.owner);S[b.owner].st.hit++}
+      if(hit||dead)shots.splice(i,1);
+    }
+    if(record)snaps.push({u:S.map((s,i)=>({x:s.x,y:s.y,z:s.z,h:s.h,hp:s.hp,en:s.en,heat:s.heat,ammo:[...s.ammo],stun:s.stun,chaff:s.chaff,shield:s.shield,trace:view[i].trace,radars:view[i].radars})),shots:shots.map(b=>[b.x,b.z,b.owner,b.mine?1:0])});
+    if(S.some(s=>s.hp<=0)){f++;break}
+  }
+  const rate=s=>s.hp/s.c.hp;
+  winner=Math.abs(rate(S[0])-rate(S[1]))<1e-9?-1:rate(S[0])>rate(S[1])?0:1;
+  return {S,snaps,log,winner,frames:f};
+}
+
+/* ===== JSON ===== */
+function toJSON(u){
+  const cells=[];
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++){const v=u.cells[y*16+x],d=dec(v);if(d.id<2)continue;
+    cells.push({x,y,chipId:d.id,chipName:CHIPS[d.id]?CHIPS[d.id].key:'UNKNOWN',nextGreen:d.green,nextRed:d.red,formatId:d.fmt,rawValue:v,params:params(v)})}
+  const h=u.hw;
+  return {formatVersion:'ch_sim_v1.2',meta:{name:u.name,source:u.source,createdAt:new Date().toISOString()},
+    hardware:{chassisType:h.chassisType,engineId:h.engineId,cpuId:h.cpuId,armorLevel:h.armorLevel,fuelTankId:h.fuelTankId,
+      weapons:{main:{id:h.main,ammo:h.mainAmmo},sub:{id:h.sub,ammo:h.subAmmo},melee:{id:h.melee},option:{id:h.option,ammo:h.optionAmmo}}},
+    program:{gridWidth:u.width,gridHeight:u.height,cells}};
+}
+function fromJSON(j){
+  const need=(c,m)=>{if(!c)throw new Error(m)},int=(v,a,b,m)=>{need(Number.isInteger(v)&&v>=a&&v<=b,`${m} は ${a}〜${b} の整数`);return v};
+  const own=(t,k,m)=>{need(Object.prototype.hasOwnProperty.call(t,k),`未知の${m}: ${k}`);return k};
+  need(j&&j.hardware&&j.program&&Array.isArray(j.program.cells),'hardware / program.cells がありません');
+  const h=j.hardware,w=h.weapons||{};
+  const u=makeUnit(String(j.meta&&j.meta.name||'無名'),{chassisType:own(CHASSIS,h.chassisType,'chassisType'),engineId:own(ENGINES,h.engineId,'engineId'),cpuId:own(CPUS,h.cpuId,'cpuId'),
+    armorLevel:int(h.armorLevel,0,100,'armorLevel'),fuelTankId:own(TANKS,h.fuelTankId,'fuelTankId'),
+    main:own(MAIN,w.main?w.main.id:'none','主武装'),mainAmmo:int(w.main&&w.main.ammo||0,0,200,'main.ammo'),sub:own(SUB,w.sub?w.sub.id:'none','副武装'),subAmmo:int(w.sub&&w.sub.ammo||0,0,100,'sub.ammo'),
+    melee:own(MELEE,w.melee?w.melee.id:'none','格闘'),option:own(OPTION,w.option?w.option.id:'none','オプション'),optionAmmo:int(w.option&&w.option.ammo||0,0,50,'option.ammo')});
+  u.width=int(j.program.gridWidth??u.width,10,16,'gridWidth');u.height=int(j.program.gridHeight??u.height,10,16,'gridHeight');u.source='json';
+  for(const c of j.program.cells){
+    const x=int(c.x,1,14,'x'),y=int(c.y,1,14,'y'),b=dec((c.rawValue??0)>>>0),id=int(c.chipId??b.id,2,41,'chipId');
+    let p=b.param;
+    if(c.params){const q={...params(enc(id,0,0,0,p)),...c.params};for(const [k,,wd] of FIELDS[CHIPS[id].fmt])int(q[k],0,(1<<wd)-1,k);if(FIELDS[CHIPS[id].fmt].length){const mask=FIELDS[CHIPS[id].fmt].reduce((m,[,s,wd])=>m|(((1<<wd)-1)<<s),0);p=(p&~mask)|pack(id,q)}}
+    u.cells[y*16+x]=enc(id,int(c.nextGreen??b.green,0,3,'nextGreen'),int(c.nextRed??b.red,0,3,'nextRed'),int(c.formatId??b.fmt,0,15,'formatId'),p);
+  }
+  return u;
+}
+
+/* ===== メモリーカード ===== */
+function parseCard(buf){
+  const d=new Uint8Array(buf),view=new DataView(buf),msg=[],found=[];
+  const txt=(a,n,enc_)=>{let e=a;while(e<a+n&&d[e])e++;return new TextDecoder(enc_||'shift_jis').decode(d.subarray(a,e))};
+  const scan=(bytes,label)=>{const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    for(let b=0;b+0x480<=bytes.length;b+=4){const w=bytes[b+0x41],h=bytes[b+0x42];if(w<10||w>16||h<10||h>16)continue;
+      const cell=(x,y)=>dv.getUint32(b+0x80+4*(16*y+x),true);let ok=true;
+      for(let y=0;y<h&&ok;y++)for(let x=0;x<w&&ok;x++){const id=cell(x,y)>>>26;ok=(x===0||y===0||x===w-1||y===h-1)?id===1:(id!==1&&id<=41)}
+      if(!ok)continue;
+      let e=b;while(e<b+32&&bytes[e])e++;
+      const cells=new Array(256).fill(0);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++)cells[y*16+x]=cell(x,y);
+      found.push({name:new TextDecoder('shift_jis').decode(bytes.subarray(b,e))||'無名',width:w,height:h,cells,label:`${label} +0x${b.toString(16)}`,
+        hex:[...bytes.subarray(b+0x20,b+0x80)].map(v=>v.toString(16).padStart(2,'0')).join(' ')});
+      b+=0x480-4;}};
+  const base=(d.length>=0xF42&&txt(0,12,'ascii')==='123-456-STD')?0xF40:0;
+  if(d.length>=base+0x20000&&d[base]===0x4D&&d[base+1]===0x43){
+    for(let n=1;n<=15;n++){const f=base+n*128;if(d[f]!==0x51)continue;const name=txt(f+10,21,'ascii');msg.push(`ブロック${n}: ${name}`);
+      if(!/BI(SLPS-00151|SLPS-02540|SLPM-87239)/.test(name))continue;
+      const parts=[],seen=new Set();let k=n;
+      while(k>=1&&k<=15&&!seen.has(k)){seen.add(k);parts.push(d.subarray(base+k*0x2000,base+(k+1)*0x2000));const nx=view.getUint16(base+k*128+8,true);if(nx===0xFFFF)break;k=nx+1}
+      const all=new Uint8Array(parts.length*0x2000);parts.forEach((p,i)=>all.set(p,i*0x2000));scan(all,`ブロック${[...seen].join(',')}`)}
+    if(!found.length)msg.push('対象のセーブ(SLPS-00151等)からOKEカードを検出できませんでした。上のファイル名と仕様の想定が違う可能性があります。');
+  }else{msg.push('メモリーカード形式ではないため、ファイル全体からOKEカードを探します。');scan(d,'ファイル')}
+  msg.push(`検出カード数: ${found.length}`);
+  return {found,msg};
+}
+
+/* ===== UI ===== */
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id),el=(t,props,...kids)=>{const e=Object.assign(document.createElement(t),props);e.append(...kids);return e};
+let player=defaultPlayer(),custom=null,result=null,frame=0,playing=false,speed=1,brush=0,sel=null,clip=null,painting=false,cellEls=[];
+const opts=(sel_,list,val)=>{sel_.replaceChildren(...list.map(([v,t])=>el('option',{value:v,textContent:t})));if(val!==undefined)sel_.value=val};
+const fillOpp=v=>opts($('opp'),[['biped','高機動二脚型'],['tank','重装甲車両型'],['multi','引き撃ち多脚型'],['flyer','立体空戦飛行型'],['mirror','ミラー(自機)'],...(custom?[['custom',`読込: ${custom.name}`]]:[])],v);
+fillOpp('biped');
+const opponent=()=>{const v=$('opp').value;if(v==='mirror')return{...player,name:player.name+'(鏡)'};return v==='custom'?custom:PRESETS[v]()};
+
+function run(keep=true){
+  const w=weight(player),ow=weight(opponent());
+  if(w.ratio>1.3||ow.ratio>1.3){result=null;playing=false;$('report').replaceChildren(el('b',{className:'warn',textContent:`積載率130%超のため出撃できません(自機 ${(w.ratio*100).toFixed(0)}% / 相手 ${(ow.ratio*100).toFixed(0)}%)`}));$('log').textContent='';draw();return}
+  result=simulate([player,opponent()],+$('seed').value||0,+$('dur').value,true);
+  frame=keep?Math.min(frame,result.snaps.length-1):0;$('time').max=result.snaps.length-1;report();draw();
+}
+let timer=0;const rerun=()=>{clearTimeout(timer);timer=setTimeout(run,120)};
+function changed(){renderGrid();syncJSON();rerun()}
+const syncJSON=()=>{$('json').value=JSON.stringify(toJSON(player),null,1);$('jsMsg').textContent=''};
+
+function report(){
+  const {S,winner}=result,pct=(a,b)=>b?(a/b*100).toFixed(0)+'%':'-';
+  const row=(t,fn)=>el('tr',{},el('td',{textContent:t}),...S.map(s=>el('td',{textContent:fn(s)})));
+  const waste=s=>{const m=MAIN[s.u.hw.main],n=SUB[s.u.hw.sub];return Math.round((m?m.aw*s.ammo[0]:0)+(n?n.aw*s.ammo[1]:0))};
+  $('report').replaceChildren(el('b',{textContent:`結果: ${winner<0?'引き分け':winner?'相手の勝ち':'自機の勝ち'} (${(result.frames/FPS).toFixed(1)}秒)`}),
+    el('table',{},el('tr',{},el('th'),el('th',{textContent:'自機'}),el('th',{textContent:'相手'})),
+      row('残HP',s=>pct(s.hp,s.c.hp)),row('残EN',s=>pct(s.en,s.enMax)),row('ガス欠時刻',s=>s.st.enOut===null?'なし':(s.st.enOut/FPS).toFixed(1)+'s'),
+      ...Object.keys(S[0].st.use).map(k=>row('EN消費:'+k,s=>Math.round(s.st.use[k]))),
+      row('最大HEAT',s=>Math.round(s.st.maxHeat)),row('OH回数/硬直f',s=>`${s.st.oh}/${s.st.ohFrames}`),row('放熱/秒',s=>(14*(1-s.u.hw.armorLevel/200)).toFixed(1)),
+      row('発射/命中',s=>`${s.st.fired}/${s.st.hit}`),row('命中率',s=>pct(s.st.hit,s.st.fired)),row('残弾 主/副',s=>`${s.ammo[0]}/${s.ammo[1]}`),row('余り弾の重量',waste),
+      row('回避反応f(平均)',s=>s.st.lag.length?(s.st.lag.reduce((a,b)=>a+b)/s.st.lag.length).toFixed(1)+` (${s.st.lag.length}回)`:'-'),
+      row('行動なしf',s=>s.st.idle),row('分岐のみ消費f',s=>s.st.loop)));
+  $('log').textContent=result.log.join('\n')||'警告・イベントなし';
+}
+
+const cv=$('cv'),g=cv.getContext('2d'),sx=x=>(x+100)*2.2,sz=z=>(100-z)*2.2,COL=['#4db4ff','#ff6f61'];
+function draw(){
+  g.clearRect(0,0,440,440);g.fillStyle='#39424f';for(const o of OBST)g.fillRect(sx(o.x-o.w/2),sz(o.z+o.d/2),o.w*2.2,o.d*2.2);
+  if(!result)return;const sn=result.snaps[frame];$('time').value=frame;
+  const me=sn.u[0];
+  const sector=(p,yes,all)=>{const dir=((p>>>12)&63)*5.625,wid=Math.max(.7,((p>>>6)&63)*2.8125),r=(p&63)*5*2.2,a=(me.h+dir-90)*RAD;
+    g.beginPath();g.moveTo(sx(me.x),sz(me.z));g.arc(sx(me.x),sz(me.z),r,a-wid*RAD,a+wid*RAD);g.closePath();
+    g.fillStyle=yes?'rgba(255,216,77,.16)':'rgba(120,180,255,.05)';g.fill();g.strokeStyle=yes?'#ffd84d':'rgba(120,180,255,.3)';g.stroke()};
+  if($('allRadar').checked){const run_=new Map(me.radars.map(r=>[r[0],r[3]]));player.cells.forEach((v,i)=>{if(v>>>26>=36&&i%16<player.width-1&&(i>>4)<player.height-1)sector(v&0x3FFFF,run_.get(i))})}
+  else for(const r of me.radars)sector(r[2],r[3]);
+  for(const [x,z,o,mine] of sn.shots){g.fillStyle=COL[o];if(mine)g.fillRect(sx(x)-3,sz(z)-3,6,6);else{g.beginPath();g.arc(sx(x),sz(z),2,0,7);g.fill()}}
+  sn.u.forEach((u,i)=>{const X=sx(u.x),Z=sz(u.z),a=u.h*RAD,r=8+u.y/6;g.save();g.translate(X,Z);g.rotate(a);g.fillStyle=COL[i];g.beginPath();g.moveTo(0,-r);g.lineTo(r*.7,r*.7);g.lineTo(-r*.7,r*.7);g.fill();g.restore();
+    g.fillStyle='#fff';g.fillText(`${i?'敵':'自'} 高度${u.y.toFixed(0)}m${u.stun?' 硬直':''}${u.chaff?' チャフ':''}${u.shield?' 盾':''}`,X+10,Z-6)});
+  $('clock').textContent=`${(frame/FPS).toFixed(2)}s / frame ${frame}`;
+  $('bars').replaceChildren(...sn.u.map((u,i)=>{const s=result.S[i],bar=(t,v,m,c)=>el('div',{className:'bar'},el('span',{textContent:t}),el('i',{},el('b',{style:`width:${Math.max(0,Math.min(100,v/m*100))}%;background:${c}`})),el('span',{textContent:Math.round(v)}));
+    return el('div',{},el('b',{textContent:s.u.name,style:'color:'+COL[i]}),bar('HP',u.hp,s.c.hp,'#59e08a'),bar('EN',u.en,s.enMax,'#ffd84d'),bar('HEAT',u.heat,100,'#ff6b6b'),bar('高度',u.y,40,'#b69cff'),el('div',{textContent:`残弾 主${u.ammo[0]} 副${u.ammo[1]} OP${u.ammo[2]}`}))}));
+  paintState();
+}
+function paintState(){
+  const run_=new Set(result?result.snaps[frame].u[0].trace:[]),heat=$('heat').checked,n=new Array(256).fill(0);
+  if(heat&&result)for(let f=0;f<=frame;f++)for(const i of result.snaps[f].u[0].trace)n[i]++;
+  const max=Math.max(1,...n);
+  cellEls.forEach((c,i)=>{if(!c||c.classList.contains('wall'))return;c.classList.toggle('run',run_.has(i));
+    c.style.background=heat&&(player.cells[i]>>>26)>1?(n[i]?`hsl(${220-220*Math.log(1+n[i])/Math.log(1+max)},70%,35%)`:'#000'):'';if(heat)c.title=`(${i%16},${i>>4}) 通過 ${n[i]}回`});
+}
+function renderGrid(){
+  const G=$('grid');G.style.gridTemplateColumns=`repeat(${player.width},32px)`;G.replaceChildren();cellEls=[];
+  for(let y=0;y<player.height;y++)for(let x=0;x<player.width;x++){
+    const i=y*16+x,wall=!x||!y||x===player.width-1||y===player.height-1,v=player.cells[i],d=dec(v),c=CHIPS[d.id];
+    const e=el('div',{className:'cell '+(wall?'wall':c?(c.branch?'br':'act'):'')+(sel===i?' sel':''),title:`(${x},${y}) ${c?c.name:''}`});
+    if(!wall&&c){e.append(c.short);const at=(dir,cls)=>el('u',{className:cls,textContent:ARROW[dir],style:['top:0;left:'+(cls==='g'?'4px':'20px'),'right:0;top:'+(cls==='g'?'3px':'18px'),'bottom:0;left:'+(cls==='g'?'4px':'20px'),'left:0;top:'+(cls==='g'?'3px':'18px')][dir]});
+      e.append(at(d.green,'g'));if(c.branch)e.append(at(d.red,'r'))}
+    if(!wall){e.onmousedown=ev=>{ev.preventDefault();painting=ev.button===0;act(i,ev.button)};e.onmouseenter=()=>{if(painting&&brush>0)act(i,0)};e.oncontextmenu=ev=>ev.preventDefault()}
+    cellEls[i]=e;G.append(e);
+  }
+  paintState();
+}
+function act(i,btn){
+  if(btn===2){player.cells[i]=0}
+  else if(brush>0){if(player.cells[i]>>>26===brush){sel=i;renderGrid();inspector();return}player.cells[i]=enc(brush,1,CHIPS[brush].branch?2:1,0,pack(brush,DEF[CHIPS[brush].fmt]))}
+  else if(brush<0)player.cells[i]=0;
+  else{sel=i;renderGrid();inspector();return}
+  sel=i;changed();inspector();
+}
+document.addEventListener('mouseup',()=>painting=false);
+document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||sel===null||!(e.ctrlKey||e.metaKey))return;
+  if(e.key==='c')clip=player.cells[sel];if(e.key==='v'&&clip!==null){player.cells[sel]=clip;changed();inspector()}});
+
+function palette(){
+  $('pal').replaceChildren(...[[0,'選択'],[-1,'消去'],...Object.values(CHIPS).map(c=>[c.id,c.short])].map(([id,t])=>el('button',{textContent:t,title:id>0?`ID${id} ${CHIPS[id].name}`:t,className:brush===id?'on':'',onclick:()=>{brush=id;palette()}})));
+}
+function inspector(){
+  const box=$('insp');if(sel===null){box.textContent='未選択';return}
+  const v=player.cells[sel],d=dec(v),c=CHIPS[d.id];
+  if(!c){box.textContent=`(${sel%16},${sel>>4}) 空きマス`;return}
+  const set=(nv)=>{player.cells[sel]=nv;changed();inspector()};
+  const pick=(label,list,val,on)=>{const s=el('select');opts(s,list,val);s.onchange=()=>on(+s.value);return el('label',{className:'f'},label,s)};
+  const arrows=ARROW.map((a,i)=>[i,a]);
+  const kids=[el('b',{textContent:`(${sel%16},${sel>>4}) ID${d.id} ${c.name}`}),pick(c.branch?'緑(NO)':'次へ',arrows,d.green,n=>set(enc(d.id,n,d.red,d.fmt,d.param)))];
+  if(c.branch)kids.push(pick('赤(YES)',arrows,d.red,n=>set(enc(d.id,d.green,n,d.fmt,d.param))));
+  for(const [k,s,w,label,names] of FIELDS[c.fmt]){const cur=(d.param>>>s)&((1<<w)-1),upd=n=>set(enc(d.id,d.green,d.red,d.fmt,(d.param&~(((1<<w)-1)<<s))|((n&((1<<w)-1))<<s)));
+    if(names)kids.push(pick(label,names.map((t,i)=>[i,t]),cur,upd));
+    else{const inp=el('input',{type:'number',min:0,max:(1<<w)-1,value:cur,style:'width:80px'});inp.onchange=()=>upd(Math.max(0,Math.min((1<<w)-1,Math.round(+inp.value))));
+      const unit={directionStep:5.625,widthStep:2.8125,distanceStep:5,angleStep:5.625}[k];
+      kids.push(el('label',{className:'f'},label,el('span',{},inp,unit?` = ${+(cur*unit).toFixed(4)}${k==='distanceStep'?'m':'°'}`:'')))}}
+  box.replaceChildren(...kids);
+}
+function hardware(){
+  const h=player.hw,box=$('hw'),kids=[],info=el('div');
+  const refresh=()=>{const w=weight(player);info.textContent=`重量 ${w.total} / ${w.cap}　積載率 ${(w.ratio*100).toFixed(1)}%　${CPUS[h.cpuId].cs}C/S (${CPUS[h.cpuId].cs/FPS}チップ/f)`;info.className=w.ratio>1?'warn':''};
+  const pick=(label,key,table,nm,after)=>{const s=el('select');opts(s,Object.entries(table).map(([k,v])=>[k,nm(k,v)]),h[key]);s.onchange=()=>{h[key]=s.value;if(after)after();refresh();syncJSON();rerun()};kids.push(el('label',{className:'f'},label,s))};
+  const slide=(label,key,max)=>{const out=el('span',{textContent:h[key]}),r=el('input',{type:'range',min:0,max,value:h[key]});r.oninput=()=>{h[key]=+r.value;out.textContent=r.value;refresh();syncJSON();rerun()};kids.push(el('label',{className:'f'},el('span',{},label+' ',out),r))};
+  const nm=(k,v)=>v?v.name:'なし';
+  pick('機体','chassisType',CHASSIS,nm);pick('エンジン','engineId',ENGINES,(k,v)=>`${k} ${v.name} (上限${v.cap})`);
+  pick('CPU','cpuId',CPUS,(k,v)=>`${k} ${v.cs}C/S ${v.grid-2}×${v.grid-2}`,()=>{player.width=player.height=CPUS[h.cpuId].grid;sel=null;renderGrid();inspector()});
+  slide('装甲','armorLevel',100);pick('燃料タンク','fuelTankId',TANKS,(k,v)=>`${v.name} (EN ${v.en})`);
+  pick('主武装','main',MAIN,nm);slide('主弾数','mainAmmo',200);pick('副武装','sub',SUB,nm);slide('副弾数','subAmmo',100);
+  pick('格闘','melee',MELEE,nm);pick('オプション','option',OPTION,nm);slide('OP数','optionAmmo',50);
+  box.replaceChildren(info,...kids);refresh();
+}
+function load(u){player=u;sel=null;hardware();renderGrid();inspector();syncJSON();frame=0;run(false)}
+
+$('play').onclick=()=>{if(!result)return;if(frame>=result.snaps.length-1)frame=0;playing=!playing;$('play').textContent=playing?'⏸ 停止':'▶ 再生'};
+const stop=()=>{playing=false;$('play').textContent='▶ 再生'};
+const seek=n=>{if(!result)return;stop();frame=Math.max(0,Math.min(result.snaps.length-1,n));draw()};
+$('step').onclick=()=>seek(frame+1);$('back').onclick=()=>seek(frame-1);$('time').oninput=e=>seek(+e.target.value);
+const speedBtns=()=>$('speeds').replaceChildren(...[.25,1,4].map(v=>el('button',{textContent:v+'x',className:speed===v?'on':'',onclick:()=>{speed=v;speedBtns()}})));speedBtns();
+let last=0,acc=0;(function tick(t){const dt=Math.min(100,t-last||0);last=t;if(playing&&result){acc+=dt*FPS*speed/1000;const n=Math.floor(acc);if(n){acc-=n;frame=Math.min(result.snaps.length-1,frame+n);draw();if(frame===result.snaps.length-1)stop()}}requestAnimationFrame(tick)})(0);
+for(const id of ['opp','dur','seed'])$(id).onchange=()=>{frame=0;run(false)};
+$('allRadar').onchange=draw;$('heat').onchange=()=>{if(!$('heat').checked)renderGrid();else paintState()};
+$('clear').onclick=()=>{if(confirm('盤面を全消去しますか?')){player.cells.fill(0);changed();inspector()}};
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)});
+const applyJSON=()=>{try{load(fromJSON(JSON.parse($('json').value)));$('jsMsg').textContent='適用しました'}catch(e){$('jsMsg').textContent='エラー: '+e.message}};
+$('apply').onclick=applyJSON;
+let dirty=false;$('json').oninput=()=>dirty=true;$('json').onblur=()=>{if(dirty){dirty=false;applyJSON()}};
+$('dl').onclick=()=>{const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(toJSON(player),null,1)],{type:'application/json'})),download:(player.name.replace(/[\\/:*?"<>|]/g,'_')||'oke')+'.json'});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+const readJSON=(input,then)=>{input.onchange=async()=>{const f=input.files[0];if(!f)return;try{then(fromJSON(JSON.parse(await f.text())))}catch(e){alert('読み込めません: '+e.message)}input.value=''}};
+$('ul').onclick=()=>$('ulFile').click();readJSON($('ulFile'),load);
+$('oppLoad').onclick=()=>$('oppFile').click();readJSON($('oppFile'),u=>{custom=u;fillOpp('custom');frame=0;run(false)});
+$('mcFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;
+  try{const {found,msg}=parseCard(await file.arrayBuffer());$('mcLog').textContent=msg.join('\n');
+    $('mcCards').replaceChildren(...found.map(c=>el('button',{textContent:`${c.name} (${c.width}×${c.height}) を読込`,onclick:()=>{
+      const u={...player,hw:{...player.hw},name:c.name,cells:[...c.cells],width:c.width,height:c.height,source:'memcard'};
+      u.hw.cpuId=Object.keys(CPUS).find(k=>CPUS[k].grid>=Math.max(c.width,c.height));
+      $('mcLog').textContent=`${c.label}\n警告: パーツは未解読のため現在の設定を維持し、CPUだけ盤面サイズに合わせました。\n+0x20〜+0x7F: ${c.hex}`;load(u)}})))
+  }catch(err){$('mcLog').textContent='解析エラー: '+err.message}
+  e.target.value=''};
+$('batch').onclick=async()=>{
+  const n=+$('nBatch').value,a=player,b=opponent(),out=$('batchOut'),btn=$('batch');
+  if(weight(a).ratio>1.3||weight(b).ratio>1.3){out.textContent='積載率130%超のため実行できません';return}
+  btn.disabled=true;let w=[0,0,0],hp=0,en=0,t=0;const base=+$('seed').value||0,snapshot={...a,hw:{...a.hw},cells:[...a.cells]},dur=+$('dur').value;
+  for(let i=0;i<n;i++){const r=simulate([snapshot,b],base+i,dur,false),s=r.S[0];w[r.winner<0?2:r.winner]++;hp+=s.hp/s.c.hp;en+=s.en/s.enMax;t+=r.frames/FPS;
+    if(i%5===4){out.textContent=`${i+1}/${n}…`;await new Promise(z=>setTimeout(z))}}
+  out.textContent=`${n}戦: 勝率 ${(w[0]/n*100).toFixed(0)}% (${w[0]}勝 ${w[1]}敗 ${w[2]}分) / 平均残HP ${(hp/n*100).toFixed(0)}% / 平均残EN ${(en/n*100).toFixed(0)}% / 平均決着 ${(t/n).toFixed(1)}秒`;btn.disabled=false};
+palette();load(player);
+}
+</script>
+</body>
+</html>
